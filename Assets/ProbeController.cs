@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 
 public class ProbeController : MonoBehaviour
@@ -19,6 +20,9 @@ public class ProbeController : MonoBehaviour
 
     [Header("Bounds")]
     [SerializeField] private float boundsPadding = 0.5f;
+
+    public bool IsTethered => isTethered;
+    public bool HasPlanetInRange { get; private set; }
 
     private Rigidbody2D rb;
     private SpriteRenderer sr;
@@ -69,11 +73,15 @@ public class ProbeController : MonoBehaviour
             return;
         }
 
+        HasPlanetInRange = FindClosestPlanet() != null;
+
         bool pointerDown = Pointer.current != null && Pointer.current.press.isPressed;
         bool spaceDown = Keyboard.current != null && Keyboard.current.spaceKey.isPressed;
         touchPressed = pointerDown || spaceDown;
 
-        if (touchPressed && !isTethered)
+        bool blockedByUI = !spaceDown && pointerDown && IsPointerOverUI();
+
+        if (touchPressed && !isTethered && !blockedByUI)
         {
             TryTether();
         }
@@ -109,7 +117,6 @@ public class ProbeController : MonoBehaviour
 
     void LateUpdate()
     {
-        // Updated in LateUpdate so lines stay synced with physics movement
         if (isTethered && currentPlanet != null)
         {
             if (tetherLine != null)
@@ -133,7 +140,7 @@ public class ProbeController : MonoBehaviour
         }
     }
 
-    void TryTether()
+    Transform FindClosestPlanet()
     {
         Collider2D[] colliders = Physics2D.OverlapCircleAll(transform.position, gravityRange);
         Transform closestPlanet = null;
@@ -151,6 +158,26 @@ public class ProbeController : MonoBehaviour
                 }
             }
         }
+
+        return closestPlanet;
+    }
+
+    bool IsPointerOverUI()
+    {
+        if (EventSystem.current == null) return false;
+
+        if (Touchscreen.current != null && Touchscreen.current.primaryTouch.press.isPressed)
+        {
+            int touchId = Touchscreen.current.primaryTouch.touchId.ReadValue();
+            return EventSystem.current.IsPointerOverGameObject(touchId);
+        }
+
+        return EventSystem.current.IsPointerOverGameObject();
+    }
+
+    void TryTether()
+    {
+        Transform closestPlanet = FindClosestPlanet();
 
         if (closestPlanet != null)
         {
@@ -188,7 +215,6 @@ public class ProbeController : MonoBehaviour
         float halfWidth = halfHeight * mainCam.aspect;
         Vector2 pos = rb.position;
 
-        // Horizontal wrap only when heading outward to avoid edge ping-ponging
         if (pos.x > halfWidth + boundsPadding && rb.linearVelocity.x > 0f)
         {
             Vector2 wrapped = new Vector2(-halfWidth - boundsPadding, pos.y);
